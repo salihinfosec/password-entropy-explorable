@@ -12,4 +12,7 @@ An interactive explorable built with HTML5, CSS, and vanilla JavaScript to explo
 - CSS3
 - Vanilla JavaScript
 
+## Copyright
+© 2026 Mohammed Salih P. All rights reserved.
+
 #password-entropy #cybersecurity #explorable #interactive #javascript #html5

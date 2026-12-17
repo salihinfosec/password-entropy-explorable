@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Password Entropy & Brute-Force Lab</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 780px;
+      margin: 2rem auto;
+      padding: 0 1.25rem;
+      background: #0f172a;
+      color: #e2e8f0;
+      line-height: 1.5;
+    }
+    h1 { margin-bottom: 0.25rem; color: #f8fafc; }
+    .subtitle { color: #94a3b8; margin-top: 0; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin: 1rem 0;
+    }
+    label { display: block; margin-bottom: 0.5rem; font-weight: 600; }
+    input[type="range"] { width: 100%; }
+    .toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin: 1rem 0;
+    }
+    .toggles label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-weight: 400;
+      cursor: pointer;
+    }
+    select {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 0.45rem 0.7rem;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+    .stat {
+      background: #0f172a;
+      border-radius: 8px;
+      padding: 0.75rem;
+      border: 1px solid #334155;
+    }
+    .stat-label { font-size: 0.8rem; color: #94a3b8; }
+    .stat-value { font-size: 1.15rem; font-weight: 700; color: #38bdf8; }
+    .bar-track {
+      width: 100%;
+      height: 28px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #334155;
+      margin-top: 0.5rem;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 10%;
+      background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e);
+      transition: width 0.2s ease;
+    }
+    .note { color: #cbd5e1; font-size: 0.95rem; margin-top: 0.75rem; }
+  </style>
+</head>
+<body>
+  <h1>Why does length beat complexity?</h1>
+  <p class="subtitle">Move the length slider and toggle character sets to see how brute-force time scales.</p>
+
+  <div class="card">
+    <label for="length">Password Length: <span id="lengthLabel">10</span> characters</label>
+    <input type="range" id="length" min="4" max="20" value="10" />
+
+    <div class="toggles">
+      <label><input type="checkbox" id="lower" checked /> Lowercase (26)</label>
+      <label><input type="checkbox" id="upper" checked /> Uppercase (26)</label>
+      <label><input type="checkbox" id="digits" checked /> Digits (10)</label>
+      <label><input type="checkbox" id="symbols" /> Symbols (32)</label>
+    </div>
+
+    <label for="speed">Attacker Guess Rate</label>
+    <select id="speed">
+      <option value="10000000">Online / Rate-limited (10M / sec)</option>
+      <option value="10000000000" selected>Single GPU rig (10B / sec)</option>
+      <option value="1000000000000">Multi-GPU cluster (1T / sec)</option>
+    </select>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-label">Charset Size</div>
+        <div class="stat-value" id="charsetSize">62</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Entropy</div>
+        <div class="stat-value" id="entropyBits">59.5 bits</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Avg. Crack Time</div>
+        <div class="stat-value" id="crackTime">~1.6 years</div>
+      </div>
+    </div>
+
+    <div class="bar-track">
+      <div class="bar-fill" id="strengthBar"></div>
+    </div>
+    <p class="note" id="insight"></p>
+  </div>
+
+  <script>
+    const lengthSlider = document.getElementById("length");
+    const lengthLabel = document.getElementById("lengthLabel");
+    const lowerBox = document.getElementById("lower");
+    const upperBox = document.getElementById("upper");
+    const digitsBox = document.getElementById("digits");
+    const symbolsBox = document.getElementById("symbols");
+    const speedSelect = document.getElementById("speed");
+
+    const charsetEl = document.getElementById("charsetSize");
+    const entropyEl = document.getElementById("entropyBits");
+    const crackTimeEl = document.getElementById("crackTime");
+    const strengthBar = document.getElementById("strengthBar");
+    const insightEl = document.getElementById("insight");
+
+    function formatDuration(seconds) {
+      if (!isFinite(seconds) || seconds <= 0) return "Instant";
+      if (seconds < 1) return `${(seconds * 1000).toFixed(0)} ms`;
+      if (seconds < 60) return `${seconds.toFixed(1)} sec`;
+      const minutes = seconds / 60;
+      if (minutes < 60) return `${minutes.toFixed(1)} min`;
+      const hours = minutes / 60;
+      if (hours < 24) return `${hours.toFixed(1)} hours`;
+      const days = hours / 24;
+      if (days < 365) return `${days.toFixed(1)} days`;
+      const years = days / 365.25;
+      if (years < 1e6) return `${years.toFixed(1)} years`;
+      if (years < 1e9) return `${(years / 1e6).toFixed(1)}M years`;
+      if (years < 1e12) return `${(years / 1e9).toFixed(1)}B years`;
+      return `${years.toExponential(1)} years`;
+    }
+
+    function update() {
+      let pool = 0;
+      if (lowerBox.checked) pool += 26;
+      if (upperBox.checked) pool += 26;
+      if (digitsBox.checked) pool += 10;
+      if (symbolsBox.checked) pool += 32;
+
+      if (pool === 0) {
+        lowerBox.checked = true;
+        pool = 26;
+      }
+
+      const len = Number(lengthSlider.value);
+      const guessesPerSec = Number(speedSelect.value);
+
+      lengthLabel.textContent = len;
+      charsetEl.textContent = pool;
+
+      // Entropy in bits: L * log2(pool)
+      const bits = len * Math.log2(pool);
+      entropyEl.textContent = `${bits.toFixed(1)} bits`;
+
+      // Average guesses needed is roughly half the keyspace: 2^(bits - 1)
+      const avgGuesses = Math.pow(2, bits - 1);
+      const seconds = avgGuesses / guessesPerSec;
+      crackTimeEl.textContent = formatDuration(seconds);
+
+      // Map ~20 bits to ~128 bits cleanly onto the bar
+      const pct = Math.max(4, Math.min(100, ((bits - 20) / 108) * 100));
+      strengthBar.style.width = `${pct}%`;
+
+      if (bits < 50) {
+        insightEl.textContent = "Short or narrow character pools get chewed through fast—adding length has a huge multiplier.";
+      } else if (bits < 80) {
+        insightEl.textContent = "Getting solid. Notice how adding just 1–2 characters multiplies the keyspace by 60x–90x+.";
+      } else {
+        insightEl.textContent = "High entropy! Exponential growth makes brute-force guessing impractical even on fast hardware.";
+      }
+    }
+
+    [lengthSlider, lowerBox, upperBox, digitsBox, symbolsBox, speedSelect].forEach((el) => {
+      el.addEventListener("input", update);
+      el.addEventListener("change", update);
+    });
+
+    update();
+  </script>
+<footer style="text-align: center; color: #94a3b8; font-size: 0.85rem; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid #334155;">
+  <p>© 2026 Mohammed Salih P. All rights reserved.</p>
+</footer>
+</body>
+</html>

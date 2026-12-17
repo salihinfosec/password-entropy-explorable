@@ -39,12 +39,49 @@
       font-weight: 400;
       cursor: pointer;
     }
-    select {
+    select, input[type="text"], input[type="password"] {
       background: #0f172a;
       color: #f8fafc;
       border: 1px solid #475569;
       border-radius: 8px;
-      padding: 0.45rem 0.7rem;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.95rem;
+    }
+    .tester-row {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-top: 0.4rem;
+    }
+    .tester-row input {
+      flex: 1;
+      min-width: 210px;
+    }
+    button {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 0.5rem 0.85rem;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button:hover { background: #475569; }
+    .badge {
+      display: inline-block;
+      margin-top: 0.6rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      background: #334155;
+      color: #f8fafc;
+    }
+    .warnings {
+      margin: 0.5rem 0 0;
+      padding-left: 1.2rem;
+      color: #fbbf24;
+      font-size: 0.9rem;
     }
     .stats {
       display: grid;
@@ -67,7 +104,7 @@
       border-radius: 999px;
       overflow: hidden;
       border: 1px solid #334155;
-      margin-top: 0.5rem;
+      margin-top: 0.75rem;
     }
     .bar-fill {
       height: 100%;
@@ -76,15 +113,36 @@
       transition: width 0.2s ease;
     }
     .note { color: #cbd5e1; font-size: 0.95rem; margin-top: 0.75rem; }
+    footer {
+      text-align: center;
+      color: #94a3b8;
+      font-size: 0.85rem;
+      margin-top: 2.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid #334155;
+    }
   </style>
 </head>
 <body>
   <h1>Why does length beat complexity?</h1>
-  <p class="subtitle">Move the length slider and toggle character sets to see how brute-force time scales.</p>
+  <p class="subtitle">Move the length slider, toggle character sets, or test a sample password to see how brute-force time scales.</p>
+
+  <div class="card">
+    <label for="samplePwd">Test a Sample Password <span style="color:#94a3b8;font-weight:400;">(use a dummy/test string—never a real password)</span></label>
+    <div class="tester-row">
+      <input type="text" id="samplePwd" placeholder="Type a test password, e.g. CorrectHorseBattery9!" autocomplete="off" />
+      <button type="button" id="toggleMask">Hide</button>
+      <button type="button" id="clearPwd">Clear</button>
+    </div>
+    <div>
+      <span class="badge" id="strengthBadge">No sample entered (using slider)</span>
+    </div>
+    <ul class="warnings" id="warningsList"></ul>
+  </div>
 
   <div class="card">
     <label for="length">Password Length: <span id="lengthLabel">10</span> characters</label>
-    <input type="range" id="length" min="4" max="20" value="10" />
+    <input type="range" id="length" min="1" max="32" value="10" />
 
     <div class="toggles">
       <label><input type="checkbox" id="lower" checked /> Lowercase (26)</label>
@@ -121,7 +179,17 @@
     <p class="note" id="insight"></p>
   </div>
 
+  <footer>
+    <p>© 2026 Mohammed Salih P. All rights reserved.</p>
+  </footer>
+
   <script>
+    const samplePwd = document.getElementById("samplePwd");
+    const toggleMask = document.getElementById("toggleMask");
+    const clearPwd = document.getElementById("clearPwd");
+    const strengthBadge = document.getElementById("strengthBadge");
+    const warningsList = document.getElementById("warningsList");
+
     const lengthSlider = document.getElementById("length");
     const lengthLabel = document.getElementById("lengthLabel");
     const lowerBox = document.getElementById("lower");
@@ -153,7 +221,41 @@
       return `${years.toExponential(1)} years`;
     }
 
+    function analyzeSample(pwd) {
+      const warnings = [];
+      if (!pwd) return { warnings, label: "No sample entered (using slider)", color: "#334155" };
+
+      const hasLower = /[a-z]/.test(pwd);
+      const hasUpper = /[A-Z]/.test(pwd);
+      const hasDigit = /[0-9]/.test(pwd);
+      const hasSymbol = /[^a-zA-Z0-9]/.test(pwd);
+
+      lowerBox.checked = hasLower;
+      upperBox.checked = hasUpper;
+      digitsBox.checked = hasDigit;
+      symbolsBox.checked = hasSymbol;
+
+      const clampedLen = Math.min(32, Math.max(1, pwd.length));
+      lengthSlider.value = clampedLen;
+
+      if (pwd.length < 8) warnings.push("Shorter than 8 characters—very easy to brute-force.");
+      else if (pwd.length < 12) warnings.push("Under 12 characters—adding a few more characters boosts security sharply.");
+
+      if (/(.)\1{2,}/.test(pwd)) warnings.push("Contains repeated characters (like 'aaa' or '111').");
+      if (/0123|1234|2345|3456|4567|5678|6789|abcd|bcde|cdef|qwerty/i.test(pwd)) {
+        warnings.push("Contains a common sequence or keyboard pattern (like '1234', 'abcd', or 'qwerty').");
+      }
+      if ([hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length === 1) {
+        warnings.push("Uses only one character type.");
+      }
+
+      return { warnings, hasAnyType: hasLower || hasUpper || hasDigit || hasSymbol };
+    }
+
     function update() {
+      const pwd = samplePwd.value;
+      const sampleInfo = analyzeSample(pwd);
+
       let pool = 0;
       if (lowerBox.checked) pool += 26;
       if (upperBox.checked) pool += 26;
@@ -171,18 +273,47 @@
       lengthLabel.textContent = len;
       charsetEl.textContent = pool;
 
-      // Entropy in bits: L * log2(pool)
       const bits = len * Math.log2(pool);
       entropyEl.textContent = `${bits.toFixed(1)} bits`;
 
-      // Average guesses needed is roughly half the keyspace: 2^(bits - 1)
       const avgGuesses = Math.pow(2, bits - 1);
       const seconds = avgGuesses / guessesPerSec;
       crackTimeEl.textContent = formatDuration(seconds);
 
-      // Map ~20 bits to ~128 bits cleanly onto the bar
       const pct = Math.max(4, Math.min(100, ((bits - 20) / 108) * 100));
       strengthBar.style.width = `${pct}%`;
+
+      warningsList.innerHTML = "";
+      sampleInfo.warnings.forEach((msg) => {
+        const li = document.createElement("li");
+        li.textContent = msg;
+        warningsList.appendChild(li);
+      });
+
+      let rating = "Weak";
+      let badgeBg = "#7f1d1d";
+      let badgeFg = "#fecaca";
+      if (bits >= 85 && sampleInfo.warnings.length === 0) {
+        rating = "Very Strong";
+        badgeBg = "#14532d";
+        badgeFg = "#bbf7d0";
+      } else if (bits >= 65) {
+        rating = "Strong";
+        badgeBg = "#1e3a8a";
+        badgeFg = "#bfdbfe";
+      } else if (bits >= 45) {
+        rating = "Fair";
+        badgeBg = "#78350f";
+        badgeFg = "#fde68a";
+      }
+
+      if (!pwd) {
+        strengthBadge.textContent = `Slider Mode: ${rating}`;
+      } else {
+        strengthBadge.textContent = `Strength: ${rating} (${pwd.length} chars)`;
+      }
+      strengthBadge.style.background = badgeBg;
+      strengthBadge.style.color = badgeFg;
 
       if (bits < 50) {
         insightEl.textContent = "Short or narrow character pools get chewed through fast—adding length has a huge multiplier.";
@@ -193,15 +324,31 @@
       }
     }
 
-    [lengthSlider, lowerBox, upperBox, digitsBox, symbolsBox, speedSelect].forEach((el) => {
+    toggleMask.addEventListener("click", () => {
+      if (samplePwd.type === "text") {
+        samplePwd.type = "password";
+        toggleMask.textContent = "Show";
+      } else {
+        samplePwd.type = "text";
+        toggleMask.textContent = "Hide";
+      }
+    });
+
+    clearPwd.addEventListener("click", () => {
+      samplePwd.value = "";
+      strengthBadge.textContent = "No sample entered (using slider)";
+      strengthBadge.style.background = "#334155";
+      strengthBadge.style.color = "#f8fafc";
+      warningsList.innerHTML = "";
+      update();
+    });
+
+    [samplePwd, lengthSlider, lowerBox, upperBox, digitsBox, symbolsBox, speedSelect].forEach((el) => {
       el.addEventListener("input", update);
       el.addEventListener("change", update);
     });
 
     update();
   </script>
-<footer style="text-align: center; color: #94a3b8; font-size: 0.85rem; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid #334155;">
-  <p>© 2026 Mohammed Salih P. All rights reserved.</p>
-</footer>
 </body>
 </html>
